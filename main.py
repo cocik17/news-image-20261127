@@ -1,33 +1,44 @@
-"""Entry for make.fun news-image-20261127 (Python 3.13, standard library only).
+"""news-image-20261127 entry: one image, one day of world news.
 
-The entry is one image, stored beside this file as base64 text in
-entry.png.b64, summing up the world's news of Friday 27 November 2026.
-The program decodes it to the output directory as entry.png, after
-checking it is a PNG within the competition's 1 MiB limit. It writes
-the same bytes on every run (the image is fixed data, no randomness,
-no network, no clock).
+Friday 27 November 2026, 38 stories in a single 1024x1024 newspaper
+front page. The picture itself is stored next to this file as base64
+text (entry.png.b64); this program only decodes it into the output
+directory. Same bytes every run: no randomness, no clock, no network.
+Python 3.13, standard library only.
 """
 
 import base64
 import os
+from hashlib import sha256
+from pathlib import Path
 
-_MAX_BYTES = 1024 * 1024  # competition cap: entry image at most 1 MiB
+ONE_MIB = 1024 * 1024
+PNG_MAGIC = b"\x89PNG\r\n\x1a\n"
 
-_HERE = os.path.dirname(os.path.abspath(__file__))
-_SRC = os.path.join(_HERE, "entry.png.b64")
+# SHA-256 of the decoded entry.png — the program refuses to write
+# anything else, so a corrupted payload can never reach the output.
+EXPECTED_SHA256 = "4fd31dc7cb0db8a5894201af887e3f73bfe28fcdf6340e685363df7872b3d32e"
+
+ROOT = Path(__file__).resolve().parent
+PAYLOAD = ROOT / "entry.png.b64"
+
+
+def read_payload() -> bytes:
+    text = PAYLOAD.read_text(encoding="ascii")
+    image = base64.b64decode(text)
+    if image[:8] != PNG_MAGIC:
+        raise ValueError("payload is not a PNG image")
+    if len(image) > ONE_MIB:
+        raise ValueError(f"entry is {len(image)} bytes, over the 1 MiB cap")
+    if sha256(image).hexdigest() != EXPECTED_SHA256:
+        raise ValueError("decoded entry does not match its expected SHA-256")
+    return image
 
 
 def main() -> None:
-    out_dir = os.environ.get("MAKEFUN_OUTPUT_DIR", "/output")
-    os.makedirs(out_dir, exist_ok=True)
-    with open(_SRC, "rb") as f:
-        data = base64.b64decode(f.read())
-    if not data.startswith(b"\x89PNG\r\n\x1a\n"):
-        raise ValueError("entry.png.b64 does not decode to a PNG image")
-    if len(data) > _MAX_BYTES:
-        raise ValueError("decoded entry.png exceeds the 1 MiB limit")
-    with open(os.path.join(out_dir, "entry.png"), "wb") as f:
-        f.write(data)
+    destination = Path(os.environ.get("MAKEFUN_OUTPUT_DIR", "/output"))
+    destination.mkdir(parents=True, exist_ok=True)
+    (destination / "entry.png").write_bytes(read_payload())
 
 
 if __name__ == "__main__":
